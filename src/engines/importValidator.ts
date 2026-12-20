@@ -35,9 +35,15 @@ export function validateImportPayload(
   existingFormulas: FormulaEntry[],
   existingConcepts: ConceptNode[]
 ): ImportValidationReport {
+  let cleaned = rawJson.trim();
+  const fenceMatch = cleaned.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (fenceMatch) {
+    cleaned = fenceMatch[1].trim();
+  }
+
   let parsed: unknown;
   try {
-    parsed = JSON.parse(rawJson);
+    parsed = JSON.parse(cleaned);
   } catch (e) {
     return {
       jsonValid: false,
