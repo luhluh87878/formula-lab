@@ -176,4 +176,85 @@ describe('FORMULA LAB Core Engines', () => {
     expect(report.hasBlockingErrors).toBe(false);
     expect(report.formulaResults[0].suggestedStatus).toBe('machine_checked');
   });
+
+  it('repairs unescaped LaTeX backslashes and allows optional lhs_dimension_str on non-dimensional math formulas', () => {
+    const rawWithSingleBackslashes = `{
+      "concepts": [
+        {
+          "concept_id": "math.data_analysis.concept_central_tendency",
+          "name": "集中趨勢量數概念",
+          "subject": "math",
+          "description": "描述數據中心位置的統計量數"
+        }
+      ],
+      "formulas": [
+        {
+          "formula_id": "math.data_analysis.arithmetic_mean",
+          "name": "算術平均數",
+          "subject": "math",
+          "grade": "G10",
+          "chapter": "數據分析",
+          "formula_type": "definition",
+          "expression": {
+            "latex": "\\mu = \\frac{T_x}{n}",
+            "lhs": "mu",
+            "rhs": "T_x / n"
+          },
+          "description": {
+            "core_concept": "總和除以筆數",
+            "plain_meaning": "平均數"
+          },
+          "variables": [
+            {
+              "symbol": "mu",
+              "name": "算術平均數",
+              "meaning": "平均值",
+              "role": "dependent",
+              "unit_id": "unit_dimensionless",
+              "dimension": { "is_dimensionless": true, "vector": {} }
+            },
+            {
+              "symbol": "T_x",
+              "name": "數據總和",
+              "meaning": "總和",
+              "role": "independent",
+              "unit_id": "unit_dimensionless",
+              "dimension": { "is_dimensionless": true, "vector": {} }
+            },
+            {
+              "symbol": "n",
+              "name": "資料筆數",
+              "meaning": "個數",
+              "role": "independent",
+              "unit_id": "unit_count",
+              "dimension": { "is_dimensionless": true, "vector": {} }
+            }
+          ],
+          "units": [],
+          "dimensions": {
+            "dimensional_check_applicable": false,
+            "non_applicable_reason": "純數學統計公式"
+          },
+          "conditions": { "applicable": ["n >= 1"], "not_applicable": ["類別資料"] },
+          "prerequisites": ["math.data_analysis.concept_central_tendency"],
+          "relations": [
+            {
+              "relation_id": "rel_mean_prereq",
+              "target_id": "math.data_analysis.concept_central_tendency",
+              "relation_type": "prerequisite",
+              "relation_description": "先備概念"
+            }
+          ],
+          "source_reference": "108課綱",
+          "version": "1.0.0",
+          "verification": { "status": "pending" }
+        }
+      ]
+    }`;
+    const report = validateImportPayload(rawWithSingleBackslashes, [], []);
+    expect(report.jsonValid).toBe(true);
+    expect(report.schemaErrors).toEqual([]);
+    expect(report.hasBlockingErrors).toBe(false);
+    expect(report.formulaResults[0].suggestedStatus).toBe('machine_checked');
+  });
 });

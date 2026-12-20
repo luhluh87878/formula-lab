@@ -30,6 +30,12 @@ export interface ImportValidationReport {
   hasBlockingErrors: boolean;
 }
 
+function repairUnescapedLatexBackslashes(input: string): string {
+  // Replace unescaped LaTeX command backslashes inside JSON strings, e.g. \frac, \mu, \sigma, \sqrt, \sum, \theta
+  // Avoid touching valid JSON escapes like \", \\, \/, \uXXXX, or \n/\t/\r/\b/\f when NOT followed by letters
+  return input.replace(/\\(?!["\\/u]|(?:[bfnrt](?![a-zA-Z])))/g, '\\\\');
+}
+
 export function validateImportPayload(
   rawJson: string,
   existingFormulas: FormulaEntry[],
@@ -44,15 +50,19 @@ export function validateImportPayload(
   let parsed: unknown;
   try {
     parsed = JSON.parse(cleaned);
-  } catch (e) {
-    return {
-      jsonValid: false,
-      jsonError: e instanceof Error ? e.message : '無效的 JSON 語法',
-      schemaErrors: [],
-      concepts: [],
-      formulaResults: [],
-      hasBlockingErrors: true,
-    };
+  } catch {
+    try {
+      parsed = JSON.parse(repairUnescapedLatexBackslashes(cleaned));
+    } catch (e) {
+      return {
+        jsonValid: false,
+        jsonError: e instanceof Error ? e.message : '無效的 JSON 語法',
+        schemaErrors: [],
+        concepts: [],
+        formulaResults: [],
+        hasBlockingErrors: true,
+      };
+    }
   }
 
   const schemaOk = validateBundleSchema(parsed);
@@ -101,7 +111,7 @@ export function validateImportPayload(
       }
       if (
         (rel.relation_type === 'derived_from' || rel.relation_type === 'derives_to') &&
-        rel.derivation_evidence.trim().length < 5
+        (!rel.derivation_evidence || rel.derivation_evidence.trim().length < 5)
       ) {
         errors.push(`推導關係 ${rel.relation_id} 缺少有效的推導依據 (derivation_evidence)`);
       }

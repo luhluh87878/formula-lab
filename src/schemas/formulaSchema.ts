@@ -137,11 +137,11 @@ export const formulaEntrySchema = {
     },
     dimensions: {
       type: 'object',
-      required: ['dimensional_check_applicable', 'lhs_dimension_str'],
+      required: ['dimensional_check_applicable'],
       properties: {
         dimensional_check_applicable: { type: 'boolean' },
         non_applicable_reason: { type: 'string' },
-        lhs_dimension_str: { type: 'string', minLength: 1 },
+        lhs_dimension_str: { type: 'string' },
       },
     },
     conditions: {
@@ -165,7 +165,6 @@ export const formulaEntrySchema = {
           'target_id',
           'relation_type',
           'relation_description',
-          'derivation_evidence',
         ],
         properties: {
           relation_id: { type: 'string', minLength: 1 },
@@ -186,7 +185,7 @@ export const formulaEntrySchema = {
           },
           relation_description: { type: 'string', minLength: 3 },
           applicable_conditions: { type: 'string' },
-          derivation_evidence: { type: 'string', minLength: 3 },
+          derivation_evidence: { type: 'string' },
           source_reference: { type: 'string' },
         },
       },
@@ -348,8 +347,8 @@ export function generateExternalAIPrompt(
 7. **不確定即標註**：無法 100% 確認的欄位或條件，請於 \`verification.status\` 標為 \`"pending"\`，並於 \`machine_check_notes\` 說明待審核項目，嚴禁猜測。
 8. **保留來源與版本**：必須填寫 \`source_reference\`（例如：\`"108課綱 選修物理I Ch.2"\`）與語意化版本 \`version\`（如 \`"1.0.0"\`）。
 9. **表達式語法規範（極重要）**：
-   - \`expression.latex\` 寫標準 LaTeX（供顯示）。
-   - \`expression.lhs\` 與 \`expression.rhs\` 必須寫為**可程式解析的 ASCII 數學式**，乘法必須明確寫 \`*\`（例如 \`v_0 + a * t\`、\`0.5 * m * v^2\`、\`m / V\`，不可寫成 \`at\` 或 \`\\frac{m}{V}\`），且除了 \`sin, cos, tan, ln, log, exp, sqrt, abs, pi\` 之外，所有符號都必須完全對應 \`variables[].symbol\`。
+   - \`expression.latex\` 寫標準 LaTeX（供顯示），**在 JSON 字串中反斜線必須寫成雙反斜線**（例如 \`"\\\\frac{T_x}{n}"\`、\`"\\\\mu"\`、\`"\\\\sigma"\`、\`"\\\\sqrt{...}"\`，不可寫單反斜線 \`"\\frac"\`）。
+   - \`expression.lhs\` 與 \`expression.rhs\` 必須寫為**可程式解析的 ASCII 數學式**，乘法必須明確寫 \`*\`（例如 \`v_0 + a * t\`、\`0.5 * m * v^2\`、\`m / V\`，不可寫成 \`at\` 或 \`\\\\frac{m}{V}\`），且除了 \`sin, cos, tan, ln, log, exp, sqrt, abs, pi\` 之外，所有符號都必須完全對應 \`variables[].symbol\`。
 10. **欄位 Enum 允許值（不可自創其他英文值）**：
    - \`subject\`: \`"math"\` | \`"physics"\` | \`"chemistry"\` | \`"biology"\` | \`"earth_science"\`
    - \`grade\`: \`"G10"\` | \`"G11"\` | \`"G12"\` | \`"GSAT_ALL"\`

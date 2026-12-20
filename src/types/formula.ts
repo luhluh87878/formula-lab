@@ -108,7 +108,7 @@ export interface FormulaRelation {
   relation_type: RelationType;
   relation_description: string;
   applicable_conditions?: string;
-  derivation_evidence: string;
+  derivation_evidence?: string;
   verification_status?: VerificationStatus;
   source_reference?: string;
   version?: string;
@@ -174,7 +174,7 @@ export interface FormulaEntry {
   dimensions: {
     dimensional_check_applicable: boolean;
     non_applicable_reason?: string;
-    lhs_dimension_str: string;
+    lhs_dimension_str?: string;
   };
   conditions: {
     applicable: string[];
