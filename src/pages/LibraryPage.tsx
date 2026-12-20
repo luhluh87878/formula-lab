@@ -320,6 +320,11 @@ export const LibraryPage: React.FC = () => {
                           <td className="px-3 py-2">
                             <div className="font-medium text-slate-800">{v.name}</div>
                             <div className="text-slate-500">{v.meaning}</div>
+                            {v.calculation_method && (
+                              <div className="mt-1 rounded bg-sky-50 px-1.5 py-0.5 font-mono text-[11px] text-sky-800">
+                                計算方式：{v.calculation_method}
+                              </div>
+                            )}
                           </td>
                           <td className="px-3 py-2 font-mono text-slate-700">
                             {v.unit_id}

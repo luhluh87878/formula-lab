@@ -76,6 +76,7 @@ export interface VariableDef {
   name: string;
   meaning: string;
   role: 'dependent' | 'independent' | 'constant' | 'parameter';
+  calculation_method?: string;
   constraints?: string;
   sign_direction_meaning?: string;
   unit_id: string;

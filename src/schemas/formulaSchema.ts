@@ -85,6 +85,7 @@ export const formulaEntrySchema = {
             type: 'string',
             enum: ['dependent', 'independent', 'constant', 'parameter'],
           },
+          calculation_method: { type: 'string' },
           constraints: { type: 'string' },
           sign_direction_meaning: { type: 'string' },
           unit_id: { type: 'string', minLength: 1 },
@@ -336,7 +337,7 @@ export function generateExternalAIPrompt(
 ### 嚴格規則（違反任一項將導致系統驗證失敗）
 1. **只輸出合法 JSON**：格式為 \`{ "concepts": [...], "formulas": [...] }\`，不要輸出任何額外寒暄或非 JSON 文字。**一次請產生多條公式（建議每次 5～12 條，涵蓋該主題所有重要公式）**，可自行設定任何自訂章節名稱 \`chapter\`。**若遇到「相同用途但不同代數符號或不同變形」的公式（例如 $P = IV$、$P = I^2 R$、$P = V^2 / R$，或不同課本使用的符號版本），請務必拆分為獨立的 \`formulas\` 條目並賦予不同的 \`formula_id\`**（例如 \`..._iv\`、\`..._i2r\`），讓學生能分別練習填空與選擇題。
 2. **禁止捏造**：不得創造不存在的公式、適用條件、單位或實驗定律。
-3. **變數與單位完整（供選擇題測驗使用）**：每個變數必須定義 \`unit_id\`、\`si_unit\`、常用單位換算係數（\`scale_to_si\`, \`offset_to_si\`）與 7 維量綱向量 \`{ M, L, T, I, Theta, N, J }\`。
+3. **變數、計算方式與單位完整（極重要）**：每個變數必須定義 \`unit_id\`、\`si_unit\`、常用單位換算係數（\`scale_to_si\`, \`offset_to_si\`）與 7 維量綱向量 \`{ M, L, T, I, Theta, N, J }\`。**若某個變數不是直接量測值，而是需要透過其他式子計算出來的量（例如 $S_{xx} = \\sum (x_i - \\mu)^2$、$T_{xx} = \\sum x_i^2$、合力 $F_{\\text{net}} = \\sum F_i$），請務必在該變數加上 \`calculation_method\` 欄位說明其計算公式與步驟**。
 4. **純數學或非物理量綱公式**：若不適用物理量綱檢查，請設 \`dimensions.dimensional_check_applicable: false\` 並填寫 \`non_applicable_reason\`。
 5. **填空測驗表達式語法規範（極重要）**：
    - \`expression.latex\` 寫標準 LaTeX（供顯示），**JSON 字串中的反斜線請寫成雙反斜線**（如 \`"\\\\frac{T_x}{n}"\`、\`"\\\\mu"\`、\`"\\\\sigma"\`）。

@@ -258,7 +258,13 @@ export const ClozeQuizPage: React.FC = () => {
         {hintsUsed > 0 && (
           <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
             <strong>變數提示：</strong>
-            {activeFormula.variables.map((v) => `${v.symbol} (${v.name})`).join('、')}
+            {activeFormula.variables
+              .map((v) =>
+                v.calculation_method
+                  ? `${v.symbol} (${v.name}，計算：${v.calculation_method})`
+                  : `${v.symbol} (${v.name})`
+              )
+              .join('、')}
           </div>
         )}
 
