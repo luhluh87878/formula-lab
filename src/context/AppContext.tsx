@@ -3,6 +3,8 @@ import {
   User,
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut as firebaseSignOut,
 } from 'firebase/auth';
 import {
@@ -200,6 +202,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, []);
 
   useEffect(() => {
+    getRedirectResult(auth).catch((err) => {
+      const msg = err instanceof Error ? err.message : String(err);
+      setSyncError(`Google 重新導向登入失敗：${msg}`);
+    });
+
     const unsub = onAuthStateChanged(auth, async (u) => {
       setUser(u);
       if (u) {
@@ -255,7 +262,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSyncError(null);
     try {
       await signInWithPopup(auth, googleProvider);
-    } catch (err) {
+    } catch (err: unknown) {
+      const code = (err as { code?: string })?.code ?? '';
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        try {
+          await signInWithRedirect(auth, googleProvider);
+          return;
+        } catch (redirectErr) {
+          const rMsg = redirectErr instanceof Error ? redirectErr.message : String(redirectErr);
+          setSyncError(`Google 登入失敗：${rMsg}`);
+          return;
+        }
+      }
+      if (code === 'auth/popup-closed-by-user') {
+        setSyncError('您已取消 Google 登入視窗。');
+        return;
+      }
+      if (code === 'auth/unauthorized-domain') {
+        setSyncError('此網域尚未授權 Google 登入，請稍候再試或檢查 Firebase 授權網域。');
+        return;
+      }
       const msg = err instanceof Error ? err.message : String(err);
       setSyncError(`Google 登入失敗：${msg}`);
     }
