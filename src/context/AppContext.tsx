@@ -372,10 +372,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ability_targeted: params.abilityTargeted,
         is_correct: params.isCorrect,
         used_hints: params.usedHints,
-        response_time_ms: params.responseTimeMs,
-        self_difficulty: params.selfDifficulty,
-        error_type: params.errorType,
-        unit_error_detail: params.unitErrorDetail,
+        ...(params.responseTimeMs !== undefined ? { response_time_ms: params.responseTimeMs } : {}),
+        ...(params.selfDifficulty !== undefined ? { self_difficulty: params.selfDifficulty } : {}),
+        ...(params.errorType !== undefined ? { error_type: params.errorType } : {}),
+        ...(params.unitErrorDetail !== undefined ? { unit_error_detail: params.unitErrorDetail } : {}),
         timestamp: now.toISOString(),
       };
 
