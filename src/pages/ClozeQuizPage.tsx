@@ -85,11 +85,63 @@ interface PoolOption {
 }
 
 export const ClozeQuizPage: React.FC = () => {
-  const { formulas, recordPracticeAnswer } = useApp();
+  const { formulas, schedules, recordPracticeAnswer } = useApp();
   const [searchParams] = useSearchParams();
   const initialId = searchParams.get('formula') || '';
 
+  const pickByForgettingCurve = (excludeId?: string): { formulaId: string; reason: string } => {
+    if (formulas.length === 0) return { formulaId: '', reason: '' };
+    const nowIso = new Date().toISOString();
+    const clozeSchedMap = new Map(
+      schedules.filter((s) => s.drill_type === 'formula_cloze').map((s) => [s.formula_id, s])
+    );
+
+    const candidates = formulas.length > 1 && excludeId
+      ? formulas.filter((f) => f.formula_id !== excludeId)
+      : formulas;
+
+    // 1. 到期需複習（依逾期最久優先）
+    const due = candidates
+      .filter((f) => {
+        const s = clozeSchedMap.get(f.formula_id);
+        return s && s.next_review_at <= nowIso;
+      })
+      .sort((a, b) =>
+        clozeSchedMap.get(a.formula_id)!.next_review_at.localeCompare(
+          clozeSchedMap.get(b.formula_id)!.next_review_at
+        )
+      );
+    if (due.length > 0) {
+      return { formulaId: due[0].formula_id, reason: '到期複習 (SM-2 遺忘曲線)' };
+    }
+
+    // 2. 尚未練習過的新公式
+    const unpracticed = candidates.filter((f) => !clozeSchedMap.has(f.formula_id));
+    if (unpracticed.length > 0) {
+      const idx = Math.floor(Math.random() * unpracticed.length);
+      return { formulaId: unpracticed[idx].formula_id, reason: '尚未練習新公式' };
+    }
+
+    // 3. 尚未到期，挑選距離下次複習最近（最接近遺忘）的公式
+    const upcoming = [...candidates].sort((a, b) =>
+      clozeSchedMap.get(a.formula_id)!.next_review_at.localeCompare(
+        clozeSchedMap.get(b.formula_id)!.next_review_at
+      )
+    );
+    return { formulaId: upcoming[0].formula_id, reason: '提前複習（最接近遺忘點）' };
+  };
+
   const [selectedId, setSelectedId] = useState(initialId);
+  const [pickReason, setPickReason] = useState<string>(() => (initialId ? '指定練習' : ''));
+
+  useEffect(() => {
+    if (!selectedId && formulas.length > 0) {
+      const picked = pickByForgettingCurve();
+      setSelectedId(picked.formulaId);
+      setPickReason(picked.reason);
+    }
+  }, [formulas.length]);
+
   const activeFormula = useMemo(
     () => formulas.find((f) => f.formula_id === selectedId) ?? formulas[0],
     [formulas, selectedId]
@@ -189,17 +241,27 @@ export const ClozeQuizPage: React.FC = () => {
           </p>
         </div>
 
-        <select
-          value={activeFormula.formula_id}
-          onChange={(e) => setSelectedId(e.target.value)}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-        >
-          {formulas.map((f) => (
-            <option key={f.formula_id} value={f.formula_id}>
-              {f.name} ({SUBJECT_META[f.subject].label})
-            </option>
-          ))}
-        </select>
+        <div className="flex flex-wrap items-center gap-2">
+          {pickReason && (
+            <span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 border border-amber-200">
+              {pickReason}
+            </span>
+          )}
+          <select
+            value={activeFormula.formula_id}
+            onChange={(e) => {
+              setSelectedId(e.target.value);
+              setPickReason('手動選擇');
+            }}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+          >
+            {formulas.map((f) => (
+              <option key={f.formula_id} value={f.formula_id}>
+                {f.name} ({SUBJECT_META[f.subject].label})
+              </option>
+            ))}
+          </select>
+        </div>
       </div>
 
       <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -305,11 +367,16 @@ export const ClozeQuizPage: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => setPuzzleKey((k) => k + 1)}
+              onClick={() => {
+                const picked = pickByForgettingCurve(activeFormula.formula_id);
+                setSelectedId(picked.formulaId);
+                setPickReason(picked.reason);
+                setPuzzleKey((k) => k + 1);
+              }}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
             >
               <RotateCcw className="h-4 w-4" />
-              重新出題
+              下一題（依遺忘曲線）
             </button>
           </div>
 
