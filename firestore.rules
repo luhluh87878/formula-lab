@@ -1,0 +1,280 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// 1. Public Knowledge Collections:
+//    - formulas/{formulaId}, formula_relations/{relationId}, concepts/{conceptId},
+//      units/{unitId}, variables/{variableId}, derivations/{derivationId},
+//      examples/{exampleId}, chapters/{chapterId}, subjects/{subjectId}, sources/{sourceId}
+// 2. Private User Collections (strictly isolated per user):
+//    - users/{userId}: { uid, displayName, photoURL, targetExam, createdAt, updatedAt }
+//    - users/{userId}/custom_formulas/{formulaId}: imported & user-verified formula entries
+//    - users/{userId}/custom_relations/{relationId}: imported & user-verified relation edges
+//    - users/{userId}/custom_concepts/{conceptId}: imported & user-verified concept nodes
+//    - users/{userId}/user_formula_progress/{formulaId}: 5-ability + unit mastery state
+//    - users/{userId}/review_schedule/{scheduleId}: SM-2 scheduling per (formulaId, drillType)
+//    - users/{userId}/answer_records/{recordId}: immutable practice & error diagnostic logs
+//    - users/{userId}/personal_notes/{formulaId}: user notes
+//    - users/{userId}/favorites/{formulaId}: bookmarked formulas
+//
+// Access Matrix:
+// - Public Knowledge Collections:
+//     get, list: any authenticated user;
+//     create, update, delete: single bootstrapped admin (luhluh87878@gmail.com) only.
+// - users/{userId} & all nested subcollections:
+//     get, list, create, update, delete: owner (request.auth.uid == userId) only, with strict schema & size validation.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.email == 'luhluh87878@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function uidNotModified() {
+      return (!('uid' in resource.data) && (!('uid' in request.resource.data) || request.resource.data.uid == request.auth.uid))
+        || ('uid' in resource.data && 'uid' in request.resource.data && request.resource.data.uid == resource.data.uid);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'targetExam', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid.size() <= 128
+        && data.displayName is string && data.displayName.size() <= 100
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 2048))
+        && (!('targetExam' in data) || (data.targetExam is string && data.targetExam.size() <= 64))
+        && (!('createdAt' in data) || (data.createdAt is string && data.createdAt.size() <= 64))
+        && (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
+    }
+
+    function isValidCustomFormula(data) {
+      return data.keys().hasAll(['formula_id', 'name', 'subject', 'grade', 'chapter', 'formula_type', 'expression', 'version', 'verification'])
+        && data.keys().hasOnly([
+          'formula_id', 'name', 'subject', 'grade', 'chapter', 'formula_type', 'tags',
+          'expression', 'description', 'variables', 'units', 'dimensions', 'conditions',
+          'prerequisites', 'relations', 'derivations', 'transformations', 'examples',
+          'common_mistakes', 'source_reference', 'version', 'verification'
+        ])
+        && data.formula_id is string && data.formula_id.size() >= 3 && data.formula_id.size() <= 160
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 200
+        && data.subject in ['math', 'physics', 'chemistry', 'biology', 'earth_science']
+        && data.grade in ['G10', 'G11', 'G12', 'GSAT_ALL']
+        && data.chapter is string && data.chapter.size() <= 200
+        && data.formula_type is string && data.formula_type.size() <= 64
+        && data.version is string && data.version.size() <= 32
+        && data.expression is map && data.expression.keys().size() <= 10
+        && data.verification is map && data.verification.keys().size() <= 10;
+    }
+
+    function isValidCustomRelation(data) {
+      return data.keys().hasAll(['relation_id', 'source_id', 'target_id', 'relation_type', 'relation_description', 'derivation_evidence'])
+        && data.keys().hasOnly([
+          'relation_id', 'source_id', 'target_id', 'relation_type',
+          'relation_description', 'applicable_conditions', 'derivation_evidence',
+          'verification_status', 'source_reference', 'version'
+        ])
+        && data.relation_id is string && data.relation_id.size() <= 160
+        && data.source_id is string && data.source_id.size() <= 160
+        && data.target_id is string && data.target_id.size() <= 160
+        && data.relation_type in [
+          'prerequisite', 'derived_from', 'derives_to',
+          'shares_variable', 'similar_concept', 'special_case',
+          'easily_confused', 'used_together', 'application_dependency'
+        ]
+        && data.relation_description is string && data.relation_description.size() <= 2000
+        && data.derivation_evidence is string && data.derivation_evidence.size() <= 2000;
+    }
+
+    function isValidCustomConcept(data) {
+      return data.keys().hasAll(['concept_id', 'name', 'subject', 'description'])
+        && data.keys().hasOnly([
+          'concept_id', 'name', 'subject', 'grade', 'chapter',
+          'description', 'source_reference', 'version'
+        ])
+        && data.concept_id is string && data.concept_id.size() <= 160
+        && data.name is string && data.name.size() <= 200
+        && data.subject in ['math', 'physics', 'chemistry', 'biology', 'earth_science']
+        && data.description is string && data.description.size() <= 5000;
+    }
+
+    function isValidFormulaProgress(data) {
+      return data.keys().hasAll(['formula_id', 'updated_at'])
+        && data.keys().hasOnly([
+          'formula_id', 'memory', 'understanding', 'derivation',
+          'relation', 'application', 'unit_mastery', 'attempts_count', 'updated_at'
+        ])
+        && data.formula_id is string && data.formula_id.size() <= 160
+        && data.updated_at is string && data.updated_at.size() <= 64
+        && (!('attempts_count' in data) || (data.attempts_count is int && data.attempts_count >= 0))
+        && (!('memory' in data) || data.memory == null || (data.memory is number && data.memory >= 0 && data.memory <= 100))
+        && (!('understanding' in data) || data.understanding == null || (data.understanding is number && data.understanding >= 0 && data.understanding <= 100))
+        && (!('derivation' in data) || data.derivation == null || (data.derivation is number && data.derivation >= 0 && data.derivation <= 100))
+        && (!('relation' in data) || data.relation == null || (data.relation is number && data.relation >= 0 && data.relation <= 100))
+        && (!('application' in data) || data.application == null || (data.application is number && data.application >= 0 && data.application <= 100))
+        && (!('unit_mastery' in data) || data.unit_mastery == null || (data.unit_mastery is number && data.unit_mastery >= 0 && data.unit_mastery <= 100));
+    }
+
+    function isValidReviewSchedule(data) {
+      return data.keys().hasAll(['schedule_id', 'formula_id', 'drill_type', 'ease_factor', 'interval_days', 'repetitions', 'next_review_at'])
+        && data.keys().hasOnly([
+          'schedule_id', 'formula_id', 'drill_type', 'ease_factor',
+          'interval_days', 'repetitions', 'next_review_at', 'last_quality', 'updated_at'
+        ])
+        && data.schedule_id is string && data.schedule_id.size() <= 200
+        && data.formula_id is string && data.formula_id.size() <= 160
+        && data.drill_type is string && data.drill_type.size() <= 64
+        && data.ease_factor is number && data.ease_factor >= 1.3 && data.ease_factor <= 5.0
+        && data.interval_days is number && data.interval_days >= 0 && data.interval_days <= 3650
+        && data.repetitions is number && data.repetitions >= 0
+        && data.next_review_at is string && data.next_review_at.size() <= 64
+        && (!('last_quality' in data) || (data.last_quality is number && data.last_quality >= 0 && data.last_quality <= 5))
+        && (!('updated_at' in data) || (data.updated_at is string && data.updated_at.size() <= 64));
+    }
+
+    function isValidAnswerRecord(data) {
+      return data.keys().hasAll(['record_id', 'formula_id', 'module', 'drill_type', 'ability_targeted', 'is_correct', 'used_hints', 'timestamp'])
+        && data.keys().hasOnly([
+          'record_id', 'formula_id', 'module', 'drill_type', 'ability_targeted',
+          'is_correct', 'used_hints', 'response_time_ms', 'self_difficulty',
+          'error_type', 'unit_error_detail', 'timestamp'
+        ])
+        && data.record_id is string && data.record_id.size() <= 160
+        && data.formula_id is string && data.formula_id.size() <= 160
+        && data.module in ['memory', 'derivation', 'application', 'unit']
+        && data.drill_type is string && data.drill_type.size() <= 64
+        && data.ability_targeted in ['MEMORY', 'UNDERSTANDING', 'DERIVATION', 'RELATION', 'APPLICATION', 'UNIT']
+        && data.is_correct is bool
+        && data.used_hints is number && data.used_hints >= 0 && data.used_hints <= 20
+        && (!('response_time_ms' in data) || (data.response_time_ms is number && data.response_time_ms >= 0))
+        && (!('self_difficulty' in data) || data.self_difficulty in ['easy', 'medium', 'hard', 'forgot'])
+        && (!('error_type' in data) || (data.error_type is string && data.error_type.size() <= 64))
+        && (!('unit_error_detail' in data) || (data.unit_error_detail is string && data.unit_error_detail.size() <= 500))
+        && data.timestamp is string && data.timestamp.size() <= 64;
+    }
+
+    function isValidNote(data) {
+      return data.keys().hasAll(['formula_id', 'content', 'updated_at'])
+        && data.keys().hasOnly(['formula_id', 'content', 'updated_at'])
+        && data.formula_id is string && data.formula_id.size() <= 160
+        && data.content is string && data.content.size() <= 10000
+        && data.updated_at is string && data.updated_at.size() <= 64;
+    }
+
+    function isValidFavorite(data) {
+      return data.keys().hasAll(['formula_id', 'created_at'])
+        && data.keys().hasOnly(['formula_id', 'created_at'])
+        && data.formula_id is string && data.formula_id.size() <= 160
+        && data.created_at is string && data.created_at.size() <= 64;
+    }
+
+    // Public Knowledge Collections (Read by authenticated users, Write by admin only)
+    match /formulas/{formulaId} {
+      allow get, list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidCustomFormula(request.resource.data);
+      allow delete: if isAdmin();
+    }
+    match /formula_relations/{relationId} {
+      allow get, list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidCustomRelation(request.resource.data);
+      allow delete: if isAdmin();
+    }
+    match /concepts/{conceptId} {
+      allow get, list: if isAuthenticated();
+      allow create, update: if isAdmin() && isValidCustomConcept(request.resource.data);
+      allow delete: if isAdmin();
+    }
+    match /units/{unitId} {
+      allow get, list: if isAuthenticated();
+      allow create, update, delete: if isAdmin();
+    }
+    match /variables/{variableId} {
+      allow get, list: if isAuthenticated();
+      allow create, update, delete: if isAdmin();
+    }
+    match /derivations/{derivationId} {
+      allow get, list: if isAuthenticated();
+      allow create, update, delete: if isAdmin();
+    }
+    match /examples/{exampleId} {
+      allow get, list: if isAuthenticated();
+      allow create, update, delete: if isAdmin();
+    }
+    match /subjects/{subjectId} {
+      allow get, list: if isAuthenticated();
+      allow create, update, delete: if isAdmin();
+    }
+    match /chapters/{chapterId} {
+      allow get, list: if isAuthenticated();
+      allow create, update, delete: if isAdmin();
+    }
+    match /sources/{sourceId} {
+      allow get, list: if isAuthenticated();
+      allow create, update, delete: if isAdmin();
+    }
+
+    // Private User Tree (Strictly isolated per user)
+    match /users/{userId} {
+      allow get, delete: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && isValidUser(request.resource.data);
+      allow update: if isOwner(userId)
+        && isValidUser(request.resource.data)
+        && uidNotModified()
+        && areImmutableFieldsUnchanged(['uid', 'createdAt']);
+
+      match /custom_formulas/{formulaId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidCustomFormula(request.resource.data);
+      }
+
+      match /custom_relations/{relationId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidCustomRelation(request.resource.data);
+      }
+
+      match /custom_concepts/{conceptId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidCustomConcept(request.resource.data);
+      }
+
+      match /user_formula_progress/{formulaId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidFormulaProgress(request.resource.data);
+      }
+
+      match /review_schedule/{scheduleId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidReviewSchedule(request.resource.data);
+      }
+
+      match /answer_records/{recordId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidAnswerRecord(request.resource.data);
+        allow update, delete: if false;
+      }
+
+      match /personal_notes/{formulaId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidNote(request.resource.data);
+      }
+
+      match /favorites/{formulaId} {
+        allow get, list, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidFavorite(request.resource.data);
+      }
+    }
+  }
+}
