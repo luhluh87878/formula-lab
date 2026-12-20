@@ -14,10 +14,56 @@ interface FormulaToken {
 
 const MATH_FUNCS = new Set(['sin', 'cos', 'tan', 'ln', 'log', 'exp', 'sqrt', 'abs']);
 
-function tokenizeExpressionForCloze(lhs: string, rhs: string): {
+const GREEK_MAP: Record<string, string> = {
+  alpha: 'α',
+  beta: 'β',
+  gamma: 'γ',
+  delta: 'δ',
+  Delta: 'Δ',
+  epsilon: 'ε',
+  zeta: 'ζ',
+  eta: 'η',
+  theta: 'θ',
+  Theta: 'Θ',
+  lambda: 'λ',
+  mu: 'μ',
+  nu: 'ν',
+  xi: 'ξ',
+  pi: 'π',
+  rho: 'ρ',
+  sigma: 'σ',
+  Sigma: 'Σ',
+  tau: 'τ',
+  phi: 'φ',
+  Phi: 'Φ',
+  chi: 'χ',
+  psi: 'ψ',
+  omega: 'ω',
+  Omega: 'Ω',
+};
+
+function replaceGreek(str: string): string {
+  return GREEK_MAP[str] ?? str;
+}
+
+const SymbolDisplay: React.FC<{ raw: string }> = ({ raw }) => {
+  const parts = raw.split('_');
+  if (parts.length === 1) {
+    return <span>{replaceGreek(raw)}</span>;
+  }
+  const base = replaceGreek(parts[0]);
+  const sub = parts.slice(1).map(replaceGreek).join('');
+  return (
+    <span>
+      {base}
+      <sub className="text-[0.75em]">{sub}</sub>
+    </span>
+  );
+};
+
+function extractRawTokens(lhs: string, rhs: string): {
   tokens: FormulaToken[];
   expectedSlots: string[];
-  optionPool: string[];
 } {
   const full = `${lhs} = ${rhs}`;
   const tokens: FormulaToken[] = [];
@@ -30,7 +76,6 @@ function tokenizeExpressionForCloze(lhs: string, rhs: string): {
       i++;
       continue;
     }
-    // Number
     if (/[0-9.]/.test(ch)) {
       let num = '';
       while (i < full.length && /[0-9.]/.test(full[i])) {
@@ -41,14 +86,14 @@ function tokenizeExpressionForCloze(lhs: string, rhs: string): {
       tokens.push({ kind: 'slot', text: num, slotIndex });
       continue;
     }
-    // Identifier (variable or math function)
     if (/[a-zA-Z_]/.test(ch)) {
       let ident = '';
       while (i < full.length && /[a-zA-Z0-9_']/.test(full[i])) {
         ident += full[i++];
       }
       if (MATH_FUNCS.has(ident)) {
-        tokens.push({ kind: 'op', text: ident });
+        const displayFunc = ident === 'sqrt' ? '√' : ident;
+        tokens.push({ kind: 'op', text: displayFunc });
       } else {
         const slotIndex = expectedSlots.length;
         expectedSlots.push(ident);
@@ -56,26 +101,59 @@ function tokenizeExpressionForCloze(lhs: string, rhs: string): {
       }
       continue;
     }
-    // Operator or parenthesis
-    const displayOp = ch === '*' ? '×' : ch;
+    const displayOp = ch === '*' ? '×' : ch === '/' ? '÷' : ch;
     tokens.push({ kind: 'op', text: displayOp });
     i++;
   }
+  return { tokens, expectedSlots };
+}
 
-  // 每個變數與數字複製兩份，避免使用者靠刪去法
-  const duplicated: string[] = [];
-  for (const item of expectedSlots) {
-    duplicated.push(item, item);
+const FALLBACK_DISTRACTORS = ['alpha', 'beta', 'Delta_x', 'v_0', 't', 'm', 'g', '2', '0.5', 'k'];
+
+function tokenizeExpressionForCloze(
+  lhs: string,
+  rhs: string,
+  otherFormulas: Array<{ expression: { lhs: string; rhs: string } }>
+): {
+  tokens: FormulaToken[];
+  expectedSlots: string[];
+  optionPool: string[];
+} {
+  const { tokens, expectedSlots } = extractRawTokens(lhs, rhs);
+  const expectedSet = new Set(expectedSlots);
+
+  // 從其他公式收集干擾選項
+  const otherTokenSet = new Set<string>();
+  for (const f of otherFormulas) {
+    const { expectedSlots: otherSlots } = extractRawTokens(f.expression.lhs, f.expression.rhs);
+    for (const s of otherSlots) {
+      if (!expectedSet.has(s)) {
+        otherTokenSet.add(s);
+      }
+    }
+  }
+  for (const fb of FALLBACK_DISTRACTORS) {
+    if (otherTokenSet.size >= Math.max(5, expectedSlots.length)) break;
+    if (!expectedSet.has(fb)) {
+      otherTokenSet.add(fb);
+    }
   }
 
-  // Deterministic-ish shuffle on formula change
-  const shuffled = [...duplicated];
-  for (let j = shuffled.length - 1; j > 0; j--) {
+  const distractors = Array.from(otherTokenSet);
+  for (let j = distractors.length - 1; j > 0; j--) {
     const k = Math.floor(Math.random() * (j + 1));
-    [shuffled[j], shuffled[k]] = [shuffled[k], shuffled[j]];
+    [distractors[j], distractors[k]] = [distractors[k], distractors[j]];
   }
 
-  return { tokens, expectedSlots, optionPool: shuffled };
+  const distractorCount = Math.min(distractors.length, Math.max(4, expectedSlots.length));
+  const combined = [...expectedSlots, ...distractors.slice(0, distractorCount)];
+
+  for (let j = combined.length - 1; j > 0; j--) {
+    const k = Math.floor(Math.random() * (j + 1));
+    [combined[j], combined[k]] = [combined[k], combined[j]];
+  }
+
+  return { tokens, expectedSlots, optionPool: combined };
 }
 
 interface PoolOption {
@@ -150,8 +228,13 @@ export const ClozeQuizPage: React.FC = () => {
   const [puzzleKey, setPuzzleKey] = useState(0);
   const puzzle = useMemo(() => {
     if (!activeFormula) return null;
-    return tokenizeExpressionForCloze(activeFormula.expression.lhs, activeFormula.expression.rhs);
-  }, [activeFormula, puzzleKey]);
+    const others = formulas.filter((f) => f.formula_id !== activeFormula.formula_id);
+    return tokenizeExpressionForCloze(
+      activeFormula.expression.lhs,
+      activeFormula.expression.rhs,
+      others
+    );
+  }, [activeFormula, formulas, puzzleKey]);
 
   const [answers, setAnswers] = useState<(PoolOption | null)[]>([]);
   const [pool, setPool] = useState<PoolOption[]>([]);
@@ -310,7 +393,7 @@ export const ClozeQuizPage: React.FC = () => {
                             : 'border-dashed border-slate-300 bg-white text-slate-400'
                   }`}
                 >
-                  {filled ? filled.label : '___'}
+                  {filled ? <SymbolDisplay raw={filled.label} /> : '___'}
                 </button>
               );
             })}
@@ -330,10 +413,10 @@ export const ClozeQuizPage: React.FC = () => {
           </div>
         )}
 
-        {/* Duplicated (2x) Option Pool */}
+        {/* Option Pool with Distractors from Other Formulas */}
         <div>
           <div className="mb-2 text-xs font-medium text-slate-500">
-            選項池（每個變數與數字皆提供兩份，請依序填入空格）：
+            選項池（已混入其他公式的變數與數字干擾項，請依序填入空格）：
           </div>
           <div className="flex flex-wrap gap-2">
             {pool.map((opt) => (
@@ -342,13 +425,13 @@ export const ClozeQuizPage: React.FC = () => {
                 type="button"
                 disabled={opt.used || submitted}
                 onClick={() => handlePickOption(opt)}
-                className={`rounded-lg border px-3.5 py-2 font-mono text-sm font-medium transition ${
+                className={`rounded-lg border px-3.5 py-2 text-sm font-medium transition ${
                   opt.used
                     ? 'cursor-not-allowed border-slate-100 bg-slate-100 text-slate-300'
                     : 'border-slate-300 bg-white text-slate-800 shadow-sm hover:border-slate-900 hover:bg-slate-50'
                 }`}
               >
-                {opt.label}
+                <SymbolDisplay raw={opt.label} />
               </button>
             ))}
           </div>
