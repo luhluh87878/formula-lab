@@ -302,6 +302,9 @@ class ExprDimParser {
       this.identifiersUsed.add(tok.value);
       const varDef = this.varMap.get(tok.value);
       if (!varDef) {
+        if (tok.value === 'pi') {
+          return { dim: ZERO_DIM, numericValue: Math.PI, identifiersUsed: this.identifiersUsed };
+        }
         throw new Error(`表達式中的符號 "${tok.value}" 未定義於 variables 陣列中`);
       }
       const dim = varDef.dimension.is_dimensionless ? ZERO_DIM : normalizeDim(varDef.dimension.vector);

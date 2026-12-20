@@ -93,11 +93,14 @@ export const ImportCenterPage: React.FC = () => {
         </div>
 
         <div className="mt-3">
-          <label className="block text-xs font-medium text-slate-700">指定課程範圍 / 貼上筆記摘要</label>
-          <input
-            type="text"
+          <label className="block text-xs font-medium text-slate-700">
+            指定課程標題 / 章節範圍，或直接貼上課本與筆記內容
+          </label>
+          <textarea
+            rows={2}
             value={targetScope}
             onChange={(e) => setTargetScope(e.target.value)}
+            placeholder="例如：108課綱 高二物理 牛頓運動定律與動量守恆（可一次要求產生多條相關公式）"
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-slate-500 focus:outline-none"
           />
           <p className="mt-1 text-[11px] text-slate-500">

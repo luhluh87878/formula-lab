@@ -335,20 +335,29 @@ export function generateExternalAIPrompt(
   return `你是一位台灣 108 課綱高中數理化生科教師與知識架構師。請根據我提供的【目標範圍 / 教材 / 筆記】，產生符合 FORMULA LAB 標準 JSON Schema 的資料。
 
 ### 嚴格規則（違反任一項將導致系統驗證失敗）
-1. 只輸出合法 JSON（格式為 \`{ "concepts": [...], "formulas": [...] }\`），不要輸出任何額外寒暄或非 JSON 文字。
-2. 禁止捏造不存在的公式、適用條件、單位或實驗定律。
-3. 每個變數必須獨立定義，不可省略 \`unit_id\`、\`si_unit\`、常用單位換算係數（\`scale_to_si\`, \`offset_to_si\`）與 7 維量綱向量 \`{ M, L, T, I, Theta, N, J }\`。
-4. 純數學、化學計量或經驗公式若不適用物理量綱檢查，請設 \`dimensions.dimensional_check_applicable: false\` 並填寫 \`non_applicable_reason\`。
-5. 嚴格區分 9 種知識關係（\`relation_type\`）：
+1. **只輸出合法 JSON**：格式為 \`{ "concepts": [...], "formulas": [...] }\`，不要輸出任何額外寒暄或非 JSON 文字。**一次可產生多條同主題公式（建議每次 3～8 條公式，並連帶產生必要的基礎概念 \`concepts\` 與彼此之間的 \`relations\`）**。
+2. **禁止捏造**：不得創造不存在的公式、適用條件、單位或實驗定律。
+3. **變數與單位獨立完整**：每個變數必須獨立定義，不可省略 \`unit_id\`、\`si_unit\`、常用單位換算係數（\`scale_to_si\`, \`offset_to_si\`）與 7 維量綱向量 \`{ M, L, T, I, Theta, N, J }\`。
+4. **純數學或非物理量綱公式**：若不適用物理量綱檢查，請設 \`dimensions.dimensional_check_applicable: false\` 並填寫 \`non_applicable_reason\`。
+5. **嚴格區分 9 種知識關係（\`relation_type\`）**：
    - 僅有真實數學推導且能寫出 \`derivation_evidence\` 時，才可使用 \`derived_from\` / \`derives_to\`。
    - 僅共用符號請用 \`shares_variable\`，絕不可標為 \`derived_from\`。
    - 容易搞混的公式請標為 \`easily_confused\` 並說明差異。
    - 必要先備知識請列入 \`prerequisites\` 陣列，同時在 \`relations\` 建立 \`prerequisite\` 邊並說明理由。
-6. 建立關係時，請優先使用下方【KNOWN_NODES】中已存在的 \`id\`；若為新節點，\`formula_id\` 請嚴格遵守 \`{subject}.{chapter_slug}.{formula_slug}\`（全小寫英文與底線，如 \`physics.kinematics.uniform_accel_v\`）。
-7. 無法 100% 確認的欄位或條件，請於 \`verification.status\` 標為 \`"pending"\`，並於 \`machine_check_notes\` 說明待審核項目，嚴禁猜測。
-8. 必須保留 \`source_reference\`（例如：\`"108課綱 選修物理I Ch.2"\`）。
-9. 不可將題目中的暫時性代號當成公式的正式變數定義。
-10. \`expression.lhs\` 與 \`expression.rhs\` 請使用可解析的 ASCII 數學式（例如 \`v_0 + a * t\`、\`0.5 * m * v^2\`、\`m / V\`），\`expression.latex\` 則寫標準 LaTeX。
+6. **對齊既有節點與 ID 格式**：建立關係時，請優先使用下方【KNOWN_NODES】中已存在的 \`id\`；若為新節點，\`formula_id\` 請嚴格遵守 \`{subject}.{chapter_slug}.{formula_slug}\`（全小寫英文、數字與底線，如 \`physics.kinematics.uniform_accel_v\`）。
+7. **不確定即標註**：無法 100% 確認的欄位或條件，請於 \`verification.status\` 標為 \`"pending"\`，並於 \`machine_check_notes\` 說明待審核項目，嚴禁猜測。
+8. **保留來源與版本**：必須填寫 \`source_reference\`（例如：\`"108課綱 選修物理I Ch.2"\`）與語意化版本 \`version\`（如 \`"1.0.0"\`）。
+9. **表達式語法規範（極重要）**：
+   - \`expression.latex\` 寫標準 LaTeX（供顯示）。
+   - \`expression.lhs\` 與 \`expression.rhs\` 必須寫為**可程式解析的 ASCII 數學式**，乘法必須明確寫 \`*\`（例如 \`v_0 + a * t\`、\`0.5 * m * v^2\`、\`m / V\`，不可寫成 \`at\` 或 \`\\frac{m}{V}\`），且除了 \`sin, cos, tan, ln, log, exp, sqrt, abs, pi\` 之外，所有符號都必須完全對應 \`variables[].symbol\`。
+10. **欄位 Enum 允許值（不可自創其他英文值）**：
+   - \`subject\`: \`"math"\` | \`"physics"\` | \`"chemistry"\` | \`"biology"\` | \`"earth_science"\`
+   - \`grade\`: \`"G10"\` | \`"G11"\` | \`"G12"\` | \`"GSAT_ALL"\`
+   - \`formula_type\`: \`"definition"\` | \`"law"\` | \`"theorem"\` | \`"derived_formula"\` | \`"empirical_relation"\` | \`"reaction_rule"\`
+   - \`variables[].role\`: \`"dependent"\` | \`"independent"\` | \`"constant"\` | \`"parameter"\`
+   - \`relations[].relation_type\`: \`"prerequisite"\` | \`"derived_from"\` | \`"derives_to"\` | \`"shares_variable"\` | \`"similar_concept"\` | \`"special_case"\` | \`"easily_confused"\` | \`"used_together"\` | \`"application_dependency"\`
+   - \`common_mistakes[].mistake_type\`: \`"unit_error"\` | \`"condition_ignored"\` | \`"sign_error"\` | \`"formula_confusion"\` | \`"algebra_error"\`
+   - \`verification.status\`: \`"pending"\`（外部 AI 產出請一律設為 \`"pending"\`）
 
 ### 目標範圍
 ${targetScope || '（請在此填入您要匯入的科目、年級、章節或貼上課本/筆記內容）'}
