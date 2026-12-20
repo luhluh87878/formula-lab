@@ -3,10 +3,8 @@ import { NavLink, Outlet } from 'react-router-dom';
 import {
   LayoutDashboard,
   BookOpen,
-  Brain,
-  Network,
-  GitBranch,
-  Compass,
+  SquarePen,
+  ListChecks,
   BarChart3,
   UploadCloud,
   Menu,
@@ -21,10 +19,8 @@ import { useApp } from '../context/AppContext';
 const NAV_ITEMS = [
   { to: '/', label: '學習首頁', sub: 'Dashboard', icon: LayoutDashboard },
   { to: '/library', label: '公式資料庫', sub: 'Formula Library', icon: BookOpen },
-  { to: '/memory', label: '記憶訓練', sub: 'Memory Center', icon: Brain },
-  { to: '/graph', label: '知識關聯圖', sub: 'Knowledge Graph', icon: Network },
-  { to: '/derivation', label: '公式推導實驗室', sub: 'Derivation Lab', icon: GitBranch },
-  { to: '/application', label: '實際應用訓練', sub: 'Application Lab', icon: Compass },
+  { to: '/cloze', label: '填空測驗', sub: 'Cloze Quiz', icon: SquarePen },
+  { to: '/quiz', label: '選擇題測驗', sub: 'Multiple Choice', icon: ListChecks },
   { to: '/analytics', label: '學習分析', sub: 'Analytics', icon: BarChart3 },
   { to: '/import', label: 'AI 資料匯入中心', sub: 'Import Center', icon: UploadCloud },
 ];

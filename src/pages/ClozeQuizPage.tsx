@@ -1,0 +1,342 @@
+import React, { useMemo, useState, useEffect } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { CheckCircle2, XCircle, RotateCcw, HelpCircle } from 'lucide-react';
+import { useApp } from '../context/AppContext';
+import { EmptyKnowledgeState } from '../components/EmptyKnowledgeState';
+import { KatexMath } from '../components/KatexMath';
+import { SUBJECT_META } from '../types/formula';
+
+interface FormulaToken {
+  kind: 'op' | 'slot';
+  text: string;
+  slotIndex?: number;
+}
+
+const MATH_FUNCS = new Set(['sin', 'cos', 'tan', 'ln', 'log', 'exp', 'sqrt', 'abs']);
+
+function tokenizeExpressionForCloze(lhs: string, rhs: string): {
+  tokens: FormulaToken[];
+  expectedSlots: string[];
+  optionPool: string[];
+} {
+  const full = `${lhs} = ${rhs}`;
+  const tokens: FormulaToken[] = [];
+  const expectedSlots: string[] = [];
+
+  let i = 0;
+  while (i < full.length) {
+    const ch = full[i];
+    if (/\s/.test(ch)) {
+      i++;
+      continue;
+    }
+    // Number
+    if (/[0-9.]/.test(ch)) {
+      let num = '';
+      while (i < full.length && /[0-9.]/.test(full[i])) {
+        num += full[i++];
+      }
+      const slotIndex = expectedSlots.length;
+      expectedSlots.push(num);
+      tokens.push({ kind: 'slot', text: num, slotIndex });
+      continue;
+    }
+    // Identifier (variable or math function)
+    if (/[a-zA-Z_]/.test(ch)) {
+      let ident = '';
+      while (i < full.length && /[a-zA-Z0-9_']/.test(full[i])) {
+        ident += full[i++];
+      }
+      if (MATH_FUNCS.has(ident)) {
+        tokens.push({ kind: 'op', text: ident });
+      } else {
+        const slotIndex = expectedSlots.length;
+        expectedSlots.push(ident);
+        tokens.push({ kind: 'slot', text: ident, slotIndex });
+      }
+      continue;
+    }
+    // Operator or parenthesis
+    const displayOp = ch === '*' ? '×' : ch;
+    tokens.push({ kind: 'op', text: displayOp });
+    i++;
+  }
+
+  // 每個變數與數字複製兩份，避免使用者靠刪去法
+  const duplicated: string[] = [];
+  for (const item of expectedSlots) {
+    duplicated.push(item, item);
+  }
+
+  // Deterministic-ish shuffle on formula change
+  const shuffled = [...duplicated];
+  for (let j = shuffled.length - 1; j > 0; j--) {
+    const k = Math.floor(Math.random() * (j + 1));
+    [shuffled[j], shuffled[k]] = [shuffled[k], shuffled[j]];
+  }
+
+  return { tokens, expectedSlots, optionPool: shuffled };
+}
+
+interface PoolOption {
+  uid: number;
+  label: string;
+  used: boolean;
+}
+
+export const ClozeQuizPage: React.FC = () => {
+  const { formulas, recordPracticeAnswer } = useApp();
+  const [searchParams] = useSearchParams();
+  const initialId = searchParams.get('formula') || '';
+
+  const [selectedId, setSelectedId] = useState(initialId);
+  const activeFormula = useMemo(
+    () => formulas.find((f) => f.formula_id === selectedId) ?? formulas[0],
+    [formulas, selectedId]
+  );
+
+  const [puzzleKey, setPuzzleKey] = useState(0);
+  const puzzle = useMemo(() => {
+    if (!activeFormula) return null;
+    return tokenizeExpressionForCloze(activeFormula.expression.lhs, activeFormula.expression.rhs);
+  }, [activeFormula, puzzleKey]);
+
+  const [answers, setAnswers] = useState<(PoolOption | null)[]>([]);
+  const [pool, setPool] = useState<PoolOption[]>([]);
+  const [activeSlot, setActiveSlot] = useState<number>(0);
+  const [submitted, setSubmitted] = useState(false);
+  const [hintsUsed, setHintsUsed] = useState(0);
+  const [startTime, setStartTime] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!puzzle) return;
+    setAnswers(Array(puzzle.expectedSlots.length).fill(null));
+    setPool(puzzle.optionPool.map((label, idx) => ({ uid: idx, label, used: false })));
+    setActiveSlot(0);
+    setSubmitted(false);
+    setHintsUsed(0);
+    setStartTime(Date.now());
+  }, [puzzle]);
+
+  if (formulas.length === 0) {
+    return (
+      <div className="space-y-6">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900">公式填空測驗</h1>
+        <EmptyKnowledgeState />
+      </div>
+    );
+  }
+
+  if (!activeFormula || !puzzle) return null;
+
+  const handlePickOption = (opt: PoolOption) => {
+    if (submitted || opt.used) return;
+    const targetIdx =
+      answers[activeSlot] === null
+        ? activeSlot
+        : answers.findIndex((a) => a === null);
+    if (targetIdx === -1) return;
+
+    const nextAnswers = [...answers];
+    nextAnswers[targetIdx] = opt;
+    setAnswers(nextAnswers);
+    setPool((prev) => prev.map((p) => (p.uid === opt.uid ? { ...p, used: true } : p)));
+
+    const nextEmpty = nextAnswers.findIndex((a) => a === null);
+    if (nextEmpty !== -1) setActiveSlot(nextEmpty);
+  };
+
+  const handleClearSlot = (slotIdx: number) => {
+    if (submitted) return;
+    const existing = answers[slotIdx];
+    if (existing) {
+      setPool((prev) => prev.map((p) => (p.uid === existing.uid ? { ...p, used: false } : p)));
+      const nextAnswers = [...answers];
+      nextAnswers[slotIdx] = null;
+      setAnswers(nextAnswers);
+    }
+    setActiveSlot(slotIdx);
+  };
+
+  const handleSubmit = async () => {
+    if (answers.some((a) => a === null)) return;
+    setSubmitted(true);
+    const allCorrect = puzzle.expectedSlots.every((exp, idx) => answers[idx]?.label === exp);
+    await recordPracticeAnswer({
+      formulaId: activeFormula.formula_id,
+      module: 'memory',
+      drillType: 'formula_cloze',
+      abilityTargeted: 'MEMORY',
+      isCorrect: allCorrect,
+      usedHints: hintsUsed,
+      responseTimeMs: Date.now() - startTime,
+      selfDifficulty: allCorrect ? (hintsUsed > 0 ? 'hard' : 'easy') : 'forgot',
+      errorType: allCorrect ? undefined : 'memory_lapse',
+    });
+  };
+
+  const allFilled = answers.every((a) => a !== null);
+  const allCorrect =
+    submitted && puzzle.expectedSlots.every((exp, idx) => answers[idx]?.label === exp);
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-slate-900">公式填空測驗</h1>
+          <p className="mt-1 text-sm text-slate-600">
+            保留公式名稱、意義與運算符號；所有變數與數字皆已複製兩份為選項，請點擊空格與選項作答。
+          </p>
+        </div>
+
+        <select
+          value={activeFormula.formula_id}
+          onChange={(e) => setSelectedId(e.target.value)}
+          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
+        >
+          {formulas.map((f) => (
+            <option key={f.formula_id} value={f.formula_id}>
+              {f.name} ({SUBJECT_META[f.subject].label})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        {/* Retained Formula Name & Meaning */}
+        <div className="border-b border-slate-100 pb-4">
+          <div className="flex items-center gap-2">
+            <span className={`rounded border px-2 py-0.5 text-xs font-medium ${SUBJECT_META[activeFormula.subject].badge}`}>
+              {SUBJECT_META[activeFormula.subject].label}
+            </span>
+            <span className="text-xs text-slate-500">{activeFormula.chapter}</span>
+          </div>
+          <h2 className="mt-2 text-xl font-bold text-slate-900">{activeFormula.name}</h2>
+          <p className="mt-1 text-sm text-slate-600">{activeFormula.description.plain_meaning}</p>
+        </div>
+
+        {/* Expression with Operators Preserved & Variables/Numbers as Blanks */}
+        <div className="rounded-xl border border-slate-200 bg-slate-50 p-5">
+          <div className="flex flex-wrap items-center justify-center gap-2 font-mono text-lg">
+            {puzzle.tokens.map((tok, i) => {
+              if (tok.kind === 'op') {
+                return (
+                  <span key={i} className="px-1 font-bold text-slate-700">
+                    {tok.text}
+                  </span>
+                );
+              }
+              const sIdx = tok.slotIndex!;
+              const filled = answers[sIdx];
+              const isSlotCorrect = submitted && filled?.label === puzzle.expectedSlots[sIdx];
+              const isSlotWrong = submitted && filled?.label !== puzzle.expectedSlots[sIdx];
+
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => handleClearSlot(sIdx)}
+                  className={`min-w-[3.2rem] rounded-lg border-2 px-3 py-1.5 text-sm font-semibold transition ${
+                    isSlotCorrect
+                      ? 'border-emerald-500 bg-emerald-50 text-emerald-800'
+                      : isSlotWrong
+                        ? 'border-rose-500 bg-rose-50 text-rose-800'
+                        : activeSlot === sIdx
+                          ? 'border-slate-900 bg-white text-slate-900 ring-2 ring-slate-900/20'
+                          : filled
+                            ? 'border-slate-400 bg-white text-slate-900'
+                            : 'border-dashed border-slate-300 bg-white text-slate-400'
+                  }`}
+                >
+                  {filled ? filled.label : '___'}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {hintsUsed > 0 && (
+          <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
+            <strong>變數提示：</strong>
+            {activeFormula.variables.map((v) => `${v.symbol} (${v.name})`).join('、')}
+          </div>
+        )}
+
+        {/* Duplicated (2x) Option Pool */}
+        <div>
+          <div className="mb-2 text-xs font-medium text-slate-500">
+            選項池（每個變數與數字皆提供兩份，請依序填入空格）：
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {pool.map((opt) => (
+              <button
+                key={opt.uid}
+                type="button"
+                disabled={opt.used || submitted}
+                onClick={() => handlePickOption(opt)}
+                className={`rounded-lg border px-3.5 py-2 font-mono text-sm font-medium transition ${
+                  opt.used
+                    ? 'cursor-not-allowed border-slate-100 bg-slate-100 text-slate-300'
+                    : 'border-slate-300 bg-white text-slate-800 shadow-sm hover:border-slate-900 hover:bg-slate-50'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Actions */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setHintsUsed((h) => h + 1)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <HelpCircle className="h-4 w-4" />
+              顯示變數提示
+            </button>
+            <button
+              type="button"
+              onClick={() => setPuzzleKey((k) => k + 1)}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <RotateCcw className="h-4 w-4" />
+              重新出題
+            </button>
+          </div>
+
+          {!submitted && (
+            <button
+              type="button"
+              disabled={!allFilled}
+              onClick={handleSubmit}
+              className="rounded-lg bg-slate-900 px-5 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-40"
+            >
+              提交答案
+            </button>
+          )}
+        </div>
+
+        {submitted && (
+          <div
+            className={`space-y-2 rounded-xl border p-4 text-sm ${
+              allCorrect
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-900'
+                : 'border-rose-200 bg-rose-50 text-rose-900'
+            }`}
+          >
+            <div className="flex items-center gap-2 font-semibold">
+              {allCorrect ? <CheckCircle2 className="h-5 w-5" /> : <XCircle className="h-5 w-5" />}
+              {allCorrect ? '完全正確！已記錄並更新記憶曲線。' : '部分空格有誤，請對照下方標準公式：'}
+            </div>
+            <div className="rounded-lg bg-white p-3 text-center text-slate-900">
+              <KatexMath latex={activeFormula.expression.latex} block />
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

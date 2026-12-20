@@ -4,10 +4,8 @@ import { AppProvider } from './context/AppContext';
 import { Layout } from './components/Layout';
 import { DashboardPage } from './pages/DashboardPage';
 import { LibraryPage } from './pages/LibraryPage';
-import { MemoryCenterPage } from './pages/MemoryCenterPage';
-import { KnowledgeGraphPage } from './pages/KnowledgeGraphPage';
-import { DerivationLabPage } from './pages/DerivationLabPage';
-import { ApplicationLabPage } from './pages/ApplicationLabPage';
+import { ClozeQuizPage } from './pages/ClozeQuizPage';
+import { MultipleChoiceQuizPage } from './pages/MultipleChoiceQuizPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
 import { ImportCenterPage } from './pages/ImportCenterPage';
 
@@ -19,10 +17,8 @@ export function App() {
           <Route path="/" element={<Layout />}>
             <Route index element={<DashboardPage />} />
             <Route path="library" element={<LibraryPage />} />
-            <Route path="memory" element={<MemoryCenterPage />} />
-            <Route path="graph" element={<KnowledgeGraphPage />} />
-            <Route path="derivation" element={<DerivationLabPage />} />
-            <Route path="application" element={<ApplicationLabPage />} />
+            <Route path="cloze" element={<ClozeQuizPage />} />
+            <Route path="quiz" element={<MultipleChoiceQuizPage />} />
             <Route path="analytics" element={<AnalyticsPage />} />
             <Route path="import" element={<ImportCenterPage />} />
           </Route>

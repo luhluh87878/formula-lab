@@ -115,8 +115,8 @@ export const DashboardPage: React.FC = () => {
             <Clock className="h-4 w-4 text-amber-600" />
           </div>
           <div className="mt-2 text-2xl font-bold text-slate-900">{dueSchedules.length} 項</div>
-          <Link to="/memory" className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-950">
-            前往記憶訓練 <ArrowRight className="h-3.5 w-3.5" />
+          <Link to="/cloze" className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-950">
+            前往公式填空測驗 <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
 
@@ -137,8 +137,8 @@ export const DashboardPage: React.FC = () => {
           <div className="mt-2 text-2xl font-bold text-slate-900">
             {learningQueue.blockedByPrerequisites.length} 條
           </div>
-          <Link to="/graph" className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-950">
-            檢視知識依賴路徑 <ArrowRight className="h-3.5 w-3.5" />
+          <Link to="/quiz" className="mt-3 inline-flex items-center gap-1 text-xs font-medium text-slate-700 hover:text-slate-950">
+            前往選擇題測驗 <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
 
@@ -177,10 +177,10 @@ export const DashboardPage: React.FC = () => {
                     </div>
                   </div>
                   <Link
-                    to={`/memory?formula=${encodeURIComponent(f.formula_id)}`}
+                    to={`/cloze?formula=${encodeURIComponent(f.formula_id)}`}
                     className="shrink-0 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
                   >
-                    開始學習
+                    開始填空
                   </Link>
                 </li>
               ))}
